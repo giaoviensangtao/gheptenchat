@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="vi" class="h-full">
+ <head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="/_sdk/element_sdk.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800&amp;display=swap" rel="stylesheet">
+  <style>
+  html, body { height: 100%; margin: 0; }
+  * { font-family: 'Nunito', sans-serif; }
+  .card-tile {
+    perspective: 800px;
+    cursor: pointer;
+    transition: transform 0.15s;
+  }
+  .card-tile:hover { transform: scale(1.04); }
+  .card-tile.matched {
+    animation: matchPop 0.4s ease;
+  }
+  @keyframes matchPop {
+    0% { transform: scale(1); }
+    50% { transform: scale(1.12); }
+    100% { transform: scale(1); }
+  }
+  .card-face {
+    border-radius: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 8px;
+    height: 100%;
+    width: 100%;
+    box-sizing: border-box;
+    font-weight: 700;
+    border: 3px solid transparent;
+    transition: background 0.3s, border-color 0.3s, box-shadow 0.3s;
+  }
+  .card-face.selected {
+    border-color: #f97316;
+    box-shadow: 0 0 16px rgba(249,115,22,0.4);
+  }
+  .card-face.matched-card {
+    background: #fed7aa !important;
+    border-color: #f97316 !important;
+  }
+  sub { font-size: 0.7em; vertical-align: sub; line-height: 0; }
+</style>
+  <style>body { box-sizing: border-box; }</style>
+  <script src="https://cdn.jsdelivr.net/npm/lucide@0.263.0/dist/umd/lucide.min.js" type="text/javascript"></script>
+  <script src="/_sdk/data_sdk.js" type="text/javascript"></script>
+ </head>
+ <body class="h-full bg-gradient-to-br from-slate-50 to-indigo-50 overflow-auto">
+  <div id="app" class="w-full h-full flex flex-col items-center p-4">
+   <header class="text-center mb-3">
+    <h1 id="title" class="text-2xl md:text-3xl font-extrabold text-indigo-700">Ghép cặp Alkene &amp; Alkyne</h1>
+    <div class="mt-1 flex gap-6 justify-center text-base font-bold"><span class="text-orange-500">⭐ Điểm: <span id="score">0</span></span> <span class="text-indigo-500">🃏 Lượt: <span id="moves">0</span></span>
+    </div>
+   </header>
+   <div id="board" class="grid grid-cols-4 md:grid-cols-5 gap-2 md:gap-3 w-full max-w-3xl flex-1 auto-rows-fr mb-3"></div><button id="restart" class="px-5 py-2 rounded-full bg-indigo-600 text-white font-bold hover:bg-indigo-700 transition text-sm">🔄 Chơi lại</button>
+   <div id="toast" class="fixed top-4 left-1/2 -translate-x-1/2 bg-green-500 text-white font-bold px-6 py-3 rounded-xl shadow-lg opacity-0 transition-opacity duration-500 pointer-events-none text-lg z-50"></div>
+  </div>
+  <script>
+const pairs = [
+  { formula: 'CH<sub>2</sub>=CH<sub>2</sub>', name: 'ethene' },
+  { formula: 'CH≡CH', name: 'ethyne' },
+  { formula: 'CH<sub>2</sub>=CH-CH<sub>3</sub>', name: 'propene' },
+  { formula: 'CH≡C-CH<sub>3</sub>', name: 'propyne' },
+  { formula: 'CH<sub>2</sub>=CH-CH<sub>2</sub>-CH<sub>3</sub>', name: 'but-1-ene' },
+  { formula: 'CH<sub>3</sub>-C≡C-CH<sub>3</sub>', name: 'but-2-yne' },
+  { formula: 'CH<sub>2</sub>=C(CH<sub>3</sub>)<sub>2</sub>', name: 'methylpropene' },
+  { formula: 'CH<sub>2</sub>=C(CH<sub>3</sub>)-CH<sub>2</sub>-CH<sub>3</sub>', name: '2-methylbut-1-ene' },
+  { formula: 'CH<sub>3</sub>-C(CH<sub>3</sub>)=CH-CH<sub>3</sub>', name: '2-methylbut-2-ene' },
+  { formula: 'CH≡C-CH<sub>2</sub>-CH<sub>2</sub>-CH<sub>3</sub>', name: 'pent-1-yne' },
+  { formula: 'CH<sub>3</sub>-CH=CH-CH<sub>2</sub>-CH<sub>3</sub>', name: 'pent-2-ene' }
+];
+
+let cards = [], selected = [], locked = false, score = 0, moves = 0, matchCount = 0;
+const board = document.getElementById('board');
+const scoreEl = document.getElementById('score');
+const movesEl = document.getElementById('moves');
+
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.style.opacity = '1';
+  setTimeout(() => t.style.opacity = '0', 1500);
+}
+
+function initGame() {
+  board.innerHTML = '';
+  score = 0; moves = 0; matchCount = 0; selected = []; locked = false;
+  scoreEl.textContent = '0'; movesEl.textContent = '0';
+
+  cards = [];
+  pairs.forEach((p, i) => {
+    cards.push({ id: i, type: 'formula', content: p.formula, pairId: i });
+    cards.push({ id: i, type: 'name', content: p.name, pairId: i });
+  });
+  shuffle(cards);
+
+  // responsive columns
+  const cols = cards.length <= 16 ? 4 : 5;
+  board.className = `grid gap-2 md:gap-3 w-full max-w-3xl flex-1 auto-rows-fr`;
+  board.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+
+  cards.forEach((c, idx) => {
+    const tile = document.createElement('div');
+    tile.className = 'card-tile';
+    tile.dataset.idx = idx;
+
+    const face = document.createElement('div');
+    face.className = 'card-face';
+    if (c.type === 'formula') {
+      face.style.background = '#fce4ec';
+      face.style.color = '#880e4f';
+      face.innerHTML = c.content;
+      face.style.fontSize = '0.82rem';
+    } else {
+      face.style.background = '#e3f2fd';
+      face.style.color = '#1565c0';
+      face.textContent = c.content;
+      face.style.fontSize = '0.85rem';
+    }
+
+    tile.appendChild(face);
+    tile.addEventListener('click', () => selectCard(idx, tile));
+    board.appendChild(tile);
+  });
+}
+
+function selectCard(idx, tile) {
+  if (locked) return;
+  const face = tile.querySelector('.card-face');
+  if (face.classList.contains('matched-card') || selected.find(s => s.idx === idx)) return;
+
+  face.classList.add('selected');
+  selected.push({ idx, tile, card: cards[idx] });
+
+  if (selected.length === 2) {
+    locked = true;
+    moves++;
+    movesEl.textContent = moves;
+    const [a, b] = selected;
+
+    if (a.card.pairId === b.card.pairId && a.card.type !== b.card.type) {
+      // Match
+      score += 10;
+      scoreEl.textContent = score;
+      matchCount++;
+      setTimeout(() => {
+        a.tile.querySelector('.card-face').classList.remove('selected');
+        b.tile.querySelector('.card-face').classList.remove('selected');
+        a.tile.querySelector('.card-face').classList.add('matched-card');
+        b.tile.querySelector('.card-face').classList.add('matched-card');
+        a.tile.classList.add('matched');
+        b.tile.classList.add('matched');
+        selected = [];
+        locked = false;
+        if (matchCount === pairs.length) showToast(`🎉 Hoàn thành! ${score} điểm / ${moves} lượt`);
+      }, 350);
+    } else {
+      setTimeout(() => {
+        a.tile.querySelector('.card-face').classList.remove('selected');
+        b.tile.querySelector('.card-face').classList.remove('selected');
+        selected = [];
+        locked = false;
+      }, 600);
+    }
+  }
+}
+
+document.getElementById('restart').addEventListener('click', initGame);
+
+// Element SDK
+const defaultConfig = {
+  game_title: 'Ghép cặp Alkene & Alkyne',
+  background_color: '#f8fafc',
+  surface_color: '#ffffff',
+  text_color: '#3730a3',
+  primary_action: '#4f46e5',
+  secondary_action: '#f97316',
+  font_family: 'Nunito',
+  font_size: 16
+};
+
+window.elementSdk.init({
+  defaultConfig,
+  onConfigChange: async (config) => {
+    const t = config.game_title || defaultConfig.game_title;
+    document.getElementById('title').textContent = t;
+    const bg = config.background_color || defaultConfig.background_color;
+    document.body.style.background = bg;
+    const txt = config.text_color || defaultConfig.text_color;
+    document.getElementById('title').style.color = txt;
+    const pa = config.primary_action || defaultConfig.primary_action;
+    document.getElementById('restart').style.background = pa;
+    const sa = config.secondary_action || defaultConfig.secondary_action;
+    document.querySelector('.text-orange-500').style.color = sa;
+    const font = config.font_family || defaultConfig.font_family;
+    document.body.style.fontFamily = `${font}, Nunito, sans-serif`;
+    const fs = config.font_size || defaultConfig.font_size;
+    document.getElementById('title').style.fontSize = `${fs * 1.8}px`;
+  },
+  mapToCapabilities: (config) => ({
+    recolorables: [
+      { get: () => config.background_color || defaultConfig.background_color, set: v => { config.background_color = v; window.elementSdk.setConfig({ background_color: v }); } },
+      { get: () => config.surface_color || defaultConfig.surface_color, set: v => { config.surface_color = v; window.elementSdk.setConfig({ surface_color: v }); } },
+      { get: () => config.text_color || defaultConfig.text_color, set: v => { config.text_color = v; window.elementSdk.setConfig({ text_color: v }); } },
+      { get: () => config.primary_action || defaultConfig.primary_action, set: v => { config.primary_action = v; window.elementSdk.setConfig({ primary_action: v }); } },
+      { get: () => config.secondary_action || defaultConfig.secondary_action, set: v => { config.secondary_action = v; window.elementSdk.setConfig({ secondary_action: v }); } }
+    ],
+    borderables: [],
+    fontEditable: { get: () => config.font_family || defaultConfig.font_family, set: v => { config.font_family = v; window.elementSdk.setConfig({ font_family: v }); } },
+    fontSizeable: { get: () => config.font_size || defaultConfig.font_size, set: v => { config.font_size = v; window.elementSdk.setConfig({ font_size: v }); } }
+  }),
+  mapToEditPanelValues: (config) => new Map([
+    ['game_title', config.game_title || defaultConfig.game_title]
+  ])
+});
+
+initGame();
+</script>
+ <script>(function(){function c(){var b=a.contentDocument||a.contentWindow.document;if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'9f4667c9f78c445e',t:'MTc3NzU1MDYyOS4wMDAwMDA='};var a=document.createElement('script');a.nonce='';a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+</html>
